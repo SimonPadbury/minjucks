@@ -1,16 +1,21 @@
 # Minjucks
 
-Version 1.0.1
+Version 1.1.0
 
-Live demo: https://simonpadbury.github.io/minjucks/
+Live demo: [https://simonpadbury.github.io/minjucks/](https://simonpadbury.github.io/minjucks/)
 
 ## What is minjucks?
 
 Minjucks is a minimal static site generator (no Markdown) with nunjucks templating, frontmatter, PostCSS stylesheet processing, and CSSNANO minification.
 
+* Nunjucks → HTML pagename/index.html files for pretty links
+* Source folder structure → also copied as output folder structure
+* CSS partials → combined and minified CSS
+* Frontmatter YAML and metadata.json interpolation
+
 ## Installation
 
-In the terminal, `yarn istall` will brings in all the `node_modules/` required.
+In the terminal, `yarn istall` will bring in all the `node_modules/` required.
 
 ## Scripts
 
@@ -51,18 +56,18 @@ minjucks/
 │   │   └── layout.njk
 │   ├── css/
 │   │   ├── other/
-│   │   │    └── …        ← pass-thorugh CSS
+│   │   │    └── …        ← pass-through CSS
 │   │   ├── styles.css
 │   │   └── …
 │   └── data/             ← sitewide data
 │   │   └── metadata.json
-│   └── js/               ← pass-though js
+│   └── js/               ← pass-through js
 │   │   └── main.js
 │   └── img/              ← pass-thorugh images
 │   │   └── logo.svg
 │   └── pages/
 │       └── index.njk
-├── docs/               ← built output
+├── docs/                 ← built output
 ├── dev.js
 ├── build.js
 ├── postcss.config.js

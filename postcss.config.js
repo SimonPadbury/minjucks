@@ -2,7 +2,14 @@ module.exports = {
   plugins: [
     require('postcss-import'),
     require('cssnano')({
-      preset: 'default'
+      preset: ['default',
+        {
+          calc: false,
+          discardComments: {
+            removeAll: true
+          }
+        }
+      ]
     })
   ]
 };
