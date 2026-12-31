@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 31 Dec 2026 — v.1.3.0
+
+* Simple blogging capability.
+
 ## 28 Dec 2026 — v.1.2.0
 
 * Now with Markdown, and Markdown footnotes.

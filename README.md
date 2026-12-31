@@ -1,6 +1,6 @@
 # Minjucks
 
-Version 1.2.0
+Version 1.3.0
 
 Live demo: [https://simonpadbury.github.io/minjucks/](https://simonpadbury.github.io/minjucks/)
 
@@ -13,6 +13,7 @@ Minjucks is a minimal static site generator (no Markdown) with nunjucks templati
 * CSS partials → combined and minified CSS
 * Frontmatter YAML and `metadata.json` interpolation
 * Markdown, and Markdown footnotes → HTML pages
+* Simple blog indexing, tags, etc.
 
 ## Installation
 

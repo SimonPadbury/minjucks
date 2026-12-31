@@ -7,19 +7,27 @@ const grayMatter = require('gray-matter');
 const MarkdownIt = require('markdown-it');
 const markdownItAnchor = require('markdown-it-anchor');
 const markdownItAttrs = require('markdown-it-attrs');
-const markdownItFootnote = require("markdown-it-footnote");
+const markdownItFootnote = require('markdown-it-footnote');
 
 const md = new MarkdownIt({
   html: true,          // allow HTML in Markdown
   linkify: true,
   typographer: true
 })
-.use(markdownItAnchor, { permalink: false })  // or enable permalinks if desired
+  .use(markdownItAnchor, { permalink: false })
   .use(markdownItAttrs)
   .use(markdownItFootnote);
 
 const SRC = 'src';
 const DEST = 'docs';
+
+// Blog configuration (can also be overridden from metadata.json)
+const BLOG = {
+  postsGlob: 'pages/blog/**/*.{md,njk}',
+  indexIgnore: ['pages/blog/index.{md,njk}'],   // do not treat the blog index itself as a post
+  perPage: 5,                           // posts per blog index page
+  postsPerRecent: 5                     // default for recent-posts partial
+};
 
 // ──────────────────────────────────────────────
 // Helpers
@@ -28,7 +36,7 @@ const DEST = 'docs';
 function getUrl(relPath) {
   let clean = relPath
     .replace(/^pages\//, '')
-    .replace(/\.(njk|md)$/, '')   // ← support both
+    .replace(/\.(njk|md)$/, '')
     .replace(/\/index$/, '');
 
   if (clean === 'index' || clean === '') return '/';
@@ -46,13 +54,64 @@ function getOutputPath(relPath) {
   return path.join(cleanPath, 'index.html');
 }
 
+function slugify(str) {
+  return String(str)
+    .toLowerCase()
+    .trim()
+    .replace(/[^\w\s-]/g, '')
+    .replace(/[\s_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function formatDate(date) {
+  if (!(date instanceof Date) || isNaN(date)) return '';
+  return date.toLocaleDateString('en-GB', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  });
+}
+
+function getPostDate(frontMatter, filePath) {
+  // 1. Prefer explicit date in YAML frontmatter
+  if (frontMatter.date) {
+    const d = new Date(frontMatter.date);
+    if (!isNaN(d.getTime())) return d;
+  }
+
+  // 2. Optional: try to parse YYYY-MM-DD from the filename
+  const base = path.basename(filePath, path.extname(filePath));
+  const match = base.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) {
+    const d = new Date(match[1]);
+    if (!isNaN(d.getTime())) return d;
+  }
+
+  // 3. Fallback – current time (or you could use fs.stat mtime)
+  return new Date();
+}
+
+// Simple excerpt helper (first ~200 chars of plain text)
+function makeExcerpt(content, frontMatter) {
+  if (frontMatter.excerpt) return frontMatter.excerpt;
+  const plain = content
+    .replace(/```[\s\S]*?```/g, '')          // strip code blocks
+    .replace(/[#>*_`\[\]()!-]/g, ' ')        // rough markdown strip
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.length > 200 ? plain.slice(0, 200).trim() + '…' : plain;
+}
+
 // ──────────────────────────────────────────────
 // Global data
 // ──────────────────────────────────────────────
 
 let globalData = {
   site: { title: 'Untitled Site', description: '', baseUrl: '/' },
-  version: '0.0.0'
+  version: '0.0.0',
+  posts: [],
+  tags: {},
+  tagList: []
 };
 
 async function loadGlobalData() {
@@ -66,6 +125,11 @@ async function loadGlobalData() {
       ...data,
       site: { ...globalData.site, ...data?.site }
     };
+
+    // Allow blog settings to be overridden from metadata.json
+    if (data.blog) {
+      Object.assign(BLOG, data.blog);
+    }
 
     const envBaseUrl = process.env.BASE_URL;
     if (envBaseUrl) {
@@ -85,14 +149,89 @@ async function loadGlobalData() {
 }
 
 // ──────────────────────────────────────────────
-// Nunjucks environment
+// Collect blog posts + tags
+// ──────────────────────────────────────────────
+
+async function collectPosts(data = globalData) {
+  const files = await fastGlob(path.join(SRC, BLOG.postsGlob), {
+    onlyFiles: true,
+    ignore: BLOG.indexIgnore.map(p => path.join(SRC, p))
+  });
+
+  const posts = [];
+
+  for (const file of files) {
+    const relPath = path.relative(SRC, file);
+    const raw = await fs.readFile(file, 'utf-8');
+    const { data: fm, content } = grayMatter(raw);
+
+    // Skip drafts in production builds
+    if (fm.draft && process.env.NODE_ENV !== 'development') continue;
+
+    const date = getPostDate(fm, file);
+    const url = getUrl(relPath);
+
+    posts.push({
+      ...fm,
+      title: fm.title || 'Untitled',
+      description: fm.description || '',
+      date,
+      dateISO: date.toISOString().slice(0, 10),
+      dateFormatted: formatDate(date),
+      url,
+      relPath,
+      excerpt: makeExcerpt(content, fm),
+      tags: Array.isArray(fm.tags) ? fm.tags : (fm.tags ? [fm.tags] : [])
+    });
+  }
+
+  // Newest first
+  posts.sort((a, b) => b.date - a.date);
+
+  // Build tags map
+  const tags = {};
+  for (const post of posts) {
+    for (const tag of post.tags) {
+      const slug = slugify(tag);
+      if (!tags[slug]) {
+        tags[slug] = { name: tag, slug, posts: [] };
+      }
+      tags[slug].posts.push(post);
+    }
+  }
+
+  data.posts = posts;
+  data.tags = tags;
+  data.tagList = Object.values(tags).sort((a, b) => a.name.localeCompare(b.name));
+
+  console.log(`Collected ${posts.length} blog post(s) and ${data.tagList.length} tag(s)`);
+  return data;
+}
+
+// ──────────────────────────────────────────────
+// Nunjucks environment + filters
 // ──────────────────────────────────────────────
 
 const njEnv = nunjucks.configure(SRC, {
   autoescape: true,
-  noCache: true,          // important for development
+  noCache: true,
   trimBlocks: true,
   lstripBlocks: true
+});
+
+// Useful filters for templates
+njEnv.addFilter('slice', (arr, start, end) => {
+  if (!Array.isArray(arr)) return [];
+  return arr.slice(start, end);
+});
+
+njEnv.addFilter('slugify', slugify);
+
+njEnv.addFilter('date', (value, fmt) => {
+  const d = value instanceof Date ? value : new Date(value);
+  if (isNaN(d)) return '';
+  if (fmt === 'iso') return d.toISOString().slice(0, 10);
+  return formatDate(d);
 });
 
 // ──────────────────────────────────────────────
@@ -105,6 +244,10 @@ async function renderPage(srcFile, data = globalData) {
   const fileContent = await fs.readFile(srcFile, 'utf-8');
   const { data: frontMatter, content: rawContent } = grayMatter(fileContent);
 
+  const isPost = relPath.startsWith('pages/blog/') &&
+                 !relPath.endsWith('/index.njk') &&
+                 !relPath.endsWith('/index.md');
+
   // Build the shared context
   const context = {
     ...data,
@@ -113,37 +256,198 @@ async function renderPage(srcFile, data = globalData) {
       title: frontMatter.title || data.site?.title || 'Untitled Page',
       description: frontMatter.description || data.site?.description || '',
       url: getUrl(relPath),
-      isHome: relPath === 'pages/index.njk' || 
+      isHome: relPath === 'pages/index.njk' ||
               relPath === 'pages/index.md' ||
               relPath.endsWith('/index.njk') ||
               relPath.endsWith('/index.md'),
+      isPost,
       ...frontMatter
     },
     year: new Date().getFullYear(),
     content: ''
   };
 
+  // Attach prev / next for blog posts
+  if (isPost && Array.isArray(data.posts) && data.posts.length) {
+    const idx = data.posts.findIndex(p => p.relPath === relPath);
+    if (idx !== -1) {
+      // posts are newest-first, so next = newer, prev = older
+      context.page.next = data.posts[idx - 1] || null;
+      context.page.prev = data.posts[idx + 1] || null;
+      // also expose the full post object for convenience
+      context.page = data.posts[idx];
+    }
+  }
+
   let renderedContent;
 
   if (ext === '.md') {
-    // Markdown → HTML
     renderedContent = md.render(rawContent);
   } else {
-    // Nunjucks (existing behaviour)
     renderedContent = njEnv.renderString(rawContent, context);
   }
 
-  // Wrap in layout (works for both)
+  // Wrap in layout
   const layoutPath = frontMatter.layout || '_includes/layout.njk';
   context.content = renderedContent;
 
   const html = njEnv.render(layoutPath, context);
-  const outRel = getOutputPath(relPath);   // already handles both extensions
+  const outRel = getOutputPath(relPath);
 
   return { html, outRel, relPath };
 }
+
 // ──────────────────────────────────────────────
-// Build all pages
+// Build paginated blog index
+// ──────────────────────────────────────────────
+
+async function buildBlogIndex(data = globalData) {
+  const posts = data.posts || [];
+  const perPage = BLOG.perPage || 5;
+  const totalPages = Math.max(1, Math.ceil(posts.length / perPage));
+
+  // Prefer a dedicated template if it exists, otherwise fall back to pages/blog/index.njk
+  let template = 'pages/blog/index.njk';
+  try {
+    await fs.access(path.join(SRC, template));
+  } catch {
+    // fallback – you can create _includes/blog-index.njk later
+    template = '_includes/blog-index.njk';
+  }
+
+  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+    const start = (pageNum - 1) * perPage;
+    const pagePosts = posts.slice(start, start + perPage);
+
+    const pagination = {
+      page: pageNum,
+      totalPages,
+      perPage,
+      totalPosts: posts.length,
+      prev: pageNum > 1
+        ? (pageNum === 2 ? '/blog/' : `/blog/page/${pageNum - 1}/`)
+        : null,
+      next: pageNum < totalPages ? `/blog/page/${pageNum + 1}/` : null,
+      pages: Array.from({ length: totalPages }, (_, i) => ({
+        number: i + 1,
+        url: i === 0 ? '/blog/' : `/blog/page/${i + 1}/`,
+        current: i + 1 === pageNum
+      }))
+    };
+
+    const context = {
+      ...data,
+      baseUrl: data.site.baseUrl,
+      page: {
+        title: pageNum === 1 ? 'Blog' : `Blog – page ${pageNum}`,
+        description: data.site?.description || '',
+        url: pageNum === 1 ? '/blog/' : `/blog/page/${pageNum}/`,
+        isBlogIndex: true
+      },
+      posts: pagePosts,          // the slice for this page
+      allPosts: posts,           // full list if needed
+      pagination,
+      year: new Date().getFullYear(),
+      content: ''                // layout may still expect it
+    };
+
+    let html;
+    try {
+      html = njEnv.render(template, context);
+    } catch (err) {
+      // Very minimal fallback so the build never crashes
+      console.warn(`Blog index template missing or broken (${template}). Using minimal fallback.`);
+      html = `<!DOCTYPE html><html><head><title>${context.page.title}</title></head>
+<body><h1>${context.page.title}</h1>
+<ul>${pagePosts.map(p => `<li><a href="${data.site.baseUrl}${p.url.replace(/^\//, '')}">${p.title}</a> – ${p.dateFormatted}</li>`).join('')}</ul>
+</body></html>`;
+    }
+
+    const outRel = pageNum === 1
+      ? 'blog/index.html'
+      : path.join('blog', 'page', String(pageNum), 'index.html');
+
+    const outFile = path.join(DEST, outRel);
+    await fs.mkdir(path.dirname(outFile), { recursive: true });
+    await fs.writeFile(outFile, html);
+
+    console.log(`  blog index page ${pageNum}/${totalPages} → ${outRel}`);
+  }
+}
+
+// ──────────────────────────────────────────────
+// Build tag pages
+// ──────────────────────────────────────────────
+
+async function buildTagPages(data = globalData) {
+  const tags = data.tags || {};
+  const tagList = data.tagList || [];
+
+  // /tags/ overview
+  const tagsIndexContext = {
+    ...data,
+    baseUrl: data.site.baseUrl,
+    page: {
+      title: 'Tags',
+      description: 'All tags',
+      url: '/tags/',
+      isTagsIndex: true
+    },
+    year: new Date().getFullYear()
+  };
+
+  let tagsHtml;
+  try {
+    tagsHtml = njEnv.render('_includes/tags-index.njk', tagsIndexContext);
+  } catch {
+    // Minimal fallback
+    tagsHtml = `<!DOCTYPE html><html><head><title>Tags</title></head><body>
+<h1>Tags</h1>
+<ul>${tagList.map(t => `<li><a href="${data.site.baseUrl}tags/${t.slug}/">${t.name}</a> (${t.posts.length})</li>`).join('')}</ul>
+</body></html>`;
+  }
+
+  const tagsIndexPath = path.join(DEST, 'tags/index.html');
+  await fs.mkdir(path.dirname(tagsIndexPath), { recursive: true });
+  await fs.writeFile(tagsIndexPath, tagsHtml);
+  console.log('  tags index → tags/index.html');
+
+  // Individual tag pages
+  for (const tag of tagList) {
+    const context = {
+      ...data,
+      baseUrl: data.site.baseUrl,
+      page: {
+        title: `Tag: “${tag.name}”`,
+        description: `Posts tagged “${tag.name}”`,
+        url: `/tags/${tag.slug}/`,
+        isTagPage: true
+      },
+      tag,
+      posts: tag.posts,          // already newest-first
+      year: new Date().getFullYear()
+    };
+
+    let html;
+    try {
+      html = njEnv.render('_includes/tag.njk', context);
+    } catch {
+      html = `<!DOCTYPE html><html><head><title>${context.page.title}</title></head><body>
+<h1>${context.page.title}</h1>
+<ul>${tag.posts.map(p => `<li><a href="${data.site.baseUrl}${p.url.replace(/^\//, '')}">${p.title}</a> – ${p.dateFormatted}</li>`).join('')}</ul>
+</body></html>`;
+    }
+
+    const outRel = path.join('tags', tag.slug, 'index.html');
+    const outFile = path.join(DEST, outRel);
+    await fs.mkdir(path.dirname(outFile), { recursive: true });
+    await fs.writeFile(outFile, html);
+    console.log(`  tag “${tag.name}” → ${outRel}`);
+  }
+}
+
+// ──────────────────────────────────────────────
+// Build all pages (regular pages + posts)
 // ──────────────────────────────────────────────
 
 async function buildAllPages(data = globalData) {
@@ -153,13 +457,19 @@ async function buildAllPages(data = globalData) {
   );
 
   if (pageFiles.length === 0) {
-    console.warn('No .njk pages found in src/pages/');
+    console.warn('No pages found in src/pages/');
     return [];
   }
 
   const results = [];
 
-  for (const file of pageFiles) {
+  // Skip the blog index itself – it is generated by buildBlogIndex
+  const filesToRender = pageFiles.filter(f => {
+    const rel = path.relative(SRC, f);
+    return !(rel === 'pages/blog/index.njk' || rel === 'pages/blog/index.md');
+  });
+
+  for (const file of filesToRender) {
     try {
       const { html, outRel, relPath } = await renderPage(file, data);
       const outFile = path.join(DEST, outRel);
@@ -179,11 +489,14 @@ async function buildAllPages(data = globalData) {
 }
 
 // ──────────────────────────────────────────────
-// Build a single page (incremental)
+// Build a single page (incremental – used by dev.js)
 // ──────────────────────────────────────────────
 
 async function buildOnePage(srcFile, data = globalData) {
   try {
+    // Re-collect posts so prev/next and recent lists stay correct
+    await collectPosts(data);
+
     const { html, outRel, relPath } = await renderPage(srcFile, data);
     const outFile = path.join(DEST, outRel);
 
@@ -191,6 +504,13 @@ async function buildOnePage(srcFile, data = globalData) {
     await fs.writeFile(outFile, html);
 
     console.log(`  rendered: ${relPath} → ${outRel}`);
+
+    // If a blog post changed, also refresh the blog index & tags
+    if (relPath.startsWith('pages/blog/')) {
+      await buildBlogIndex(data);
+      await buildTagPages(data);
+    }
+
     return outRel;
   } catch (err) {
     console.error(`Render error in ${path.relative(SRC, srcFile)}:`);
@@ -258,6 +578,7 @@ async function fullBuild() {
   console.time('Build completed');
 
   await loadGlobalData();
+  await collectPosts(globalData);
 
   // 1. Clean destination
   await fs.rm(DEST, { recursive: true, force: true });
@@ -269,9 +590,17 @@ async function fullBuild() {
   // 3. CSS
   await buildCss();
 
-  // 4. All pages
+  // 4. Regular pages + individual posts
   console.log('Rendering pages...');
   await buildAllPages(globalData);
+
+  // 5. Paginated blog index
+  console.log('Building blog index...');
+  await buildBlogIndex(globalData);
+
+  // 6. Tag pages
+  console.log('Building tag pages...');
+  await buildTagPages(globalData);
 
   console.timeEnd('Build completed');
   console.log('Build finished successfully.');
@@ -285,9 +614,12 @@ module.exports = {
   SRC,
   DEST,
   loadGlobalData,
+  collectPosts,
   renderPage,
   buildOnePage,
   buildAllPages,
+  buildBlogIndex,
+  buildTagPages,
   buildCss,
   copyOneStatic,
   copyStaticAssets,
