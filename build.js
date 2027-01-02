@@ -4,19 +4,6 @@ const { execSync } = require('child_process');
 const nunjucks = require('nunjucks');
 const fastGlob = require('fast-glob');
 const grayMatter = require('gray-matter');
-const MarkdownIt = require('markdown-it');
-const markdownItAnchor = require('markdown-it-anchor');
-const markdownItAttrs = require('markdown-it-attrs');
-const markdownItFootnote = require("markdown-it-footnote");
-
-const md = new MarkdownIt({
-  html: true,          // allow HTML in Markdown
-  linkify: true,
-  typographer: true
-})
-.use(markdownItAnchor, { permalink: false })  // or enable permalinks if desired
-  .use(markdownItAttrs)
-  .use(markdownItFootnote);
 
 const SRC = 'src';
 const DEST = 'docs';
@@ -28,17 +15,19 @@ const DEST = 'docs';
 function getUrl(relPath) {
   let clean = relPath
     .replace(/^pages\//, '')
-    .replace(/\.(njk|md)$/, '')   // ← support both
+    .replace(/\.njk$/, '')
     .replace(/\/index$/, '');
 
-  if (clean === 'index' || clean === '') return '/';
+  if (clean === 'index' || clean === '') {
+    return '/';
+  }
   return '/' + clean + '/';
 }
 
 function getOutputPath(relPath) {
   let cleanPath = relPath
     .replace(/^pages\//, '')
-    .replace(/\.(njk|md)$/, '');
+    .replace(/\.njk$/, '');
 
   if (cleanPath === 'index' || cleanPath === '') {
     return 'index.html';
@@ -96,16 +85,14 @@ const njEnv = nunjucks.configure(SRC, {
 });
 
 // ──────────────────────────────────────────────
-// Render a single page (.njk or .md)
+// Render a single page
 // ──────────────────────────────────────────────
 
 async function renderPage(srcFile, data = globalData) {
   const relPath = path.relative(SRC, srcFile);
-  const ext = path.extname(srcFile).toLowerCase();
   const fileContent = await fs.readFile(srcFile, 'utf-8');
-  const { data: frontMatter, content: rawContent } = grayMatter(fileContent);
+  const { data: frontMatter, content: pageContent } = grayMatter(fileContent);
 
-  // Build the shared context
   const context = {
     ...data,
     baseUrl: data.site.baseUrl,
@@ -113,44 +100,32 @@ async function renderPage(srcFile, data = globalData) {
       title: frontMatter.title || data.site?.title || 'Untitled Page',
       description: frontMatter.description || data.site?.description || '',
       url: getUrl(relPath),
-      isHome: relPath === 'pages/index.njk' || 
-              relPath === 'pages/index.md' ||
-              relPath.endsWith('/index.njk') ||
-              relPath.endsWith('/index.md'),
+      isHome: relPath === 'pages/index.njk' || relPath.endsWith('/index.njk'),
       ...frontMatter
     },
     year: new Date().getFullYear(),
     content: ''
   };
 
-  let renderedContent;
+  // Render the page body first
+  const renderedPageContent = njEnv.renderString(pageContent, context);
 
-  if (ext === '.md') {
-    // Markdown → HTML
-    renderedContent = md.render(rawContent);
-  } else {
-    // Nunjucks (existing behaviour)
-    renderedContent = njEnv.renderString(rawContent, context);
-  }
-
-  // Wrap in layout (works for both)
+  // Then wrap it in the layout
   const layoutPath = frontMatter.layout || '_includes/layout.njk';
-  context.content = renderedContent;
+  context.content = renderedPageContent;
 
   const html = njEnv.render(layoutPath, context);
-  const outRel = getOutputPath(relPath);   // already handles both extensions
+  const outRel = getOutputPath(relPath);
 
   return { html, outRel, relPath };
 }
+
 // ──────────────────────────────────────────────
 // Build all pages
 // ──────────────────────────────────────────────
 
 async function buildAllPages(data = globalData) {
-  const pageFiles = await fastGlob(
-    path.join(SRC, 'pages/**/*.{njk,md}'),
-    { onlyFiles: true }
-  );
+  const pageFiles = await fastGlob(path.join(SRC, 'pages/**/*.njk'), { onlyFiles: true });
 
   if (pageFiles.length === 0) {
     console.warn('No .njk pages found in src/pages/');

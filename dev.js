@@ -60,7 +60,7 @@ browserSync.watch('src/**/*.css').on('change', (filepath) => {
 });
 
 // 2. Single page change → rebuild only that page
-browserSync.watch('src/pages/**/*.{njk,md}').on('change', async (filepath) => {
+browserSync.watch('src/pages/**/*.njk').on('change', async (filepath) => {
   console.log(`\nPage change detected: ${filepath}`);
   console.log('→ Rebuilding single page...');
 
@@ -134,7 +134,7 @@ browserSync.watch(staticWatchGlobs).on('change', async (filepath) => {
 });
 
 // Optional: also handle new files being added
-browserSync.watch('src/pages/**/*.{njk,md}').on('add', async (filepath) => {
+browserSync.watch('src/pages/**/*.njk').on('add', async (filepath) => {
   console.log(`\nNew page added: ${filepath}`);
   await loadGlobalData();
   await buildOnePage(filepath);
