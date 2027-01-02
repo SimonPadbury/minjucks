@@ -1,6 +1,6 @@
 # Minjucks
 
-Version 1.2.0
+Version 1.1.0
 
 Live demo: [https://simonpadbury.github.io/minjucks/](https://simonpadbury.github.io/minjucks/)
 
