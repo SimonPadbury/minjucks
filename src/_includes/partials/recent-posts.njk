@@ -1,9 +1,0 @@
-{% set limit = limit | default(5) %}
-<ul class="recent-posts">
-  {% for post in posts | slice(0, limit) %}
-  <li>
-    <a href="{{ baseUrl }}{{ post.url | replace('^/', '') }}">{{ post.title }}</a>
-    <time datetime="{{ post.dateISO }}">{{ post.dateFormatted }}</time>
-  </li>
-  {% endfor %}
-</ul>
