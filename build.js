@@ -24,7 +24,10 @@ const DEST = 'docs';
 // Blog configuration (can also be overridden from metadata.json)
 const BLOG = {
   postsGlob: 'pages/blog/**/*.{md,njk}',
-  indexIgnore: ['pages/blog/index.{md,njk}'],   // do not treat the blog index itself as a post
+  indexIgnore: [
+    'pages/blog/index.{md,njk}',
+    'pages/blog/archive/index.{md,njk}'   // archive index is generated
+  ],
   perPage: 5,                           // posts per blog index page
   postsPerRecent: 5                     // default for recent-posts partial
 };
@@ -107,11 +110,13 @@ function makeExcerpt(content, frontMatter) {
 // ──────────────────────────────────────────────
 
 let globalData = {
-  site: { title: 'Untitled Site', description: '', baseUrl: '/' },
+  site: { title: 'Untitled Site', description: '' },
   version: '0.0.0',
   posts: [],
   tags: {},
-  tagList: []
+  tagList: [],
+  archives: {},
+  archiveList: []
 };
 
 async function loadGlobalData() {
@@ -129,14 +134,6 @@ async function loadGlobalData() {
     // Allow blog settings to be overridden from metadata.json
     if (data.blog) {
       Object.assign(BLOG, data.blog);
-    }
-
-    const envBaseUrl = process.env.BASE_URL;
-    if (envBaseUrl) {
-      globalData.site.baseUrl = envBaseUrl.endsWith('/') ? envBaseUrl : envBaseUrl + '/';
-      console.log(`✅ Using BASE_URL override: ${globalData.site.baseUrl}`);
-    } else {
-      console.log(`Using default baseUrl: ${globalData.site.baseUrl}`);
     }
 
     console.log(`Global data loaded: ${globalData.site.title} v${globalData.version}`);
@@ -200,11 +197,47 @@ async function collectPosts(data = globalData) {
     }
   }
 
+  // Build archives by year folder (prefer pages/blog/YYYY/…; fall back to post date year)
+  const archives = {};
+  for (const post of posts) {
+    let archiveKey = null;
+
+    // 1. Prefer explicit year subfolder under blog/
+    const folderMatch = post.relPath.match(/^pages\/blog\/(\d{4})\//);
+    if (folderMatch) {
+      archiveKey = folderMatch[1];
+    } else if (post.date instanceof Date && !isNaN(post.date)) {
+      // 2. Fall back to the year from the post date
+      archiveKey = String(post.date.getFullYear());
+    }
+
+    if (archiveKey) {
+      if (!archives[archiveKey]) {
+        archives[archiveKey] = {
+          name: archiveKey,
+          slug: archiveKey,
+          posts: []
+        };
+      }
+      archives[archiveKey].posts.push(post);
+      // Also attach the archive key to the post for convenience in templates
+      post.archive = archiveKey;
+    }
+  }
+
   data.posts = posts;
   data.tags = tags;
   data.tagList = Object.values(tags).sort((a, b) => a.name.localeCompare(b.name));
+  data.archives = archives;
+  // Alphanumeric (numeric-aware) order of folder / year names
+  data.archiveList = Object.values(archives).sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true })
+  );
 
-  console.log(`Collected ${posts.length} blog post(s) and ${data.tagList.length} tag(s)`);
+  console.log(
+    `Collected ${posts.length} blog post(s), ${data.tagList.length} tag(s), ` +
+    `${data.archiveList.length} archive(s)`
+  );
   return data;
 }
 
@@ -251,7 +284,6 @@ async function renderPage(srcFile, data = globalData) {
   // Build the shared context
   const context = {
     ...data,
-    baseUrl: data.site.baseUrl,
     page: {
       title: frontMatter.title || data.site?.title || 'Untitled Page',
       description: frontMatter.description || data.site?.description || '',
@@ -337,7 +369,6 @@ async function buildBlogIndex(data = globalData) {
 
     const context = {
       ...data,
-      baseUrl: data.site.baseUrl,
       page: {
         title: pageNum === 1 ? 'Blog' : `Blog – page ${pageNum}`,
         description: data.site?.description || '',
@@ -359,7 +390,7 @@ async function buildBlogIndex(data = globalData) {
       console.warn(`Blog index template missing or broken (${template}). Using minimal fallback.`);
       html = `<!DOCTYPE html><html><head><title>${context.page.title}</title></head>
 <body><h1>${context.page.title}</h1>
-<ul>${pagePosts.map(p => `<li><a href="${data.site.baseUrl}${p.url.replace(/^\//, '')}">${p.title}</a> – ${p.dateFormatted}</li>`).join('')}</ul>
+<ul>${pagePosts.map(p => `<li><a href="${p.url.replace(/^\//, '')}">${p.title}</a> – ${p.dateFormatted}</li>`).join('')}</ul>
 </body></html>`;
     }
 
@@ -386,7 +417,6 @@ async function buildTagPages(data = globalData) {
   // /tags/ overview
   const tagsIndexContext = {
     ...data,
-    baseUrl: data.site.baseUrl,
     page: {
       title: 'Tags',
       description: 'All tags',
@@ -403,7 +433,7 @@ async function buildTagPages(data = globalData) {
     // Minimal fallback
     tagsHtml = `<!DOCTYPE html><html><head><title>Tags</title></head><body>
 <h1>Tags</h1>
-<ul>${tagList.map(t => `<li><a href="${data.site.baseUrl}tags/${t.slug}/">${t.name}</a> (${t.posts.length})</li>`).join('')}</ul>
+<ul>${tagList.map(t => `<li><a href="tags/${t.slug}/">${t.name}</a> (${t.posts.length})</li>`).join('')}</ul>
 </body></html>`;
   }
 
@@ -416,7 +446,6 @@ async function buildTagPages(data = globalData) {
   for (const tag of tagList) {
     const context = {
       ...data,
-      baseUrl: data.site.baseUrl,
       page: {
         title: `Tag: “${tag.name}”`,
         description: `Posts tagged “${tag.name}”`,
@@ -434,7 +463,7 @@ async function buildTagPages(data = globalData) {
     } catch {
       html = `<!DOCTYPE html><html><head><title>${context.page.title}</title></head><body>
 <h1>${context.page.title}</h1>
-<ul>${tag.posts.map(p => `<li><a href="${data.site.baseUrl}${p.url.replace(/^\//, '')}">${p.title}</a> – ${p.dateFormatted}</li>`).join('')}</ul>
+<ul>${tag.posts.map(p => `<li><a href="${p.url.replace(/^\//, '')}">${p.title}</a> – ${p.dateFormatted}</li>`).join('')}</ul>
 </body></html>`;
     }
 
@@ -443,6 +472,100 @@ async function buildTagPages(data = globalData) {
     await fs.mkdir(path.dirname(outFile), { recursive: true });
     await fs.writeFile(outFile, html);
     console.log(`  tag “${tag.name}” → ${outRel}`);
+  }
+}
+
+// ──────────────────────────────────────────────
+// Build archive index (and optional per-year pages)
+// ──────────────────────────────────────────────
+
+async function buildArchivePages(data = globalData) {
+  const archiveList = data.archiveList || [];
+
+  // Main archive index: /blog/archive/
+  const archiveIndexContext = {
+    ...data,
+    page: {
+      title: 'Archive',
+      description: 'Posts grouped by year',
+      url: '/blog/archive/',
+      isArchiveIndex: true
+    },
+    archiveList,
+    year: new Date().getFullYear()
+  };
+
+  let archiveHtml;
+  try {
+    archiveHtml = njEnv.render('_includes/archive.njk', archiveIndexContext);
+  } catch (err) {
+    console.warn('Archive template missing or broken (_includes/archive.njk). Using minimal fallback.');
+    console.warn(err.message);
+    archiveHtml = `<!DOCTYPE html><html><head><title>Archive</title></head><body>
+<h1>Archive</h1>
+${archiveList.map(a => `
+  <h2>${a.name}</h2>
+  <ul>${a.posts.map(p =>
+    `<li><a href="${p.url.replace(/^\//, '')}">${p.title}</a> – ${p.dateFormatted}</li>`
+  ).join('')}</ul>
+`).join('')}
+</body></html>`;
+  }
+
+  const archiveIndexPath = path.join(DEST, 'blog/archive/index.html');
+  await fs.mkdir(path.dirname(archiveIndexPath), { recursive: true });
+  await fs.writeFile(archiveIndexPath, archiveHtml);
+  console.log('  archive index → blog/archive/index.html');
+
+  // Optional: dedicated year pages at /blog/YYYY/ (only when we have posts for that year)
+  // These act as “sub-feeds”. Skip if the year folder already has its own index.njk/md
+  // (in that case the normal page renderer will have produced it).
+  for (const archive of archiveList) {
+    const yearIndexCandidates = [
+      path.join(SRC, 'pages/blog', archive.slug, 'index.njk'),
+      path.join(SRC, 'pages/blog', archive.slug, 'index.md')
+    ];
+    let hasUserIndex = false;
+    for (const candidate of yearIndexCandidates) {
+      try {
+        await fs.access(candidate);
+        hasUserIndex = true;
+        break;
+      } catch { /* does not exist */ }
+    }
+    if (hasUserIndex) continue;
+
+    const context = {
+      ...data,
+      page: {
+        title: `Archive: ${archive.name}`,
+        description: `Posts from ${archive.name}`,
+        url: `/blog/${archive.slug}/`,
+        isArchiveYear: true
+      },
+      archive,
+      posts: archive.posts,   // already newest-first
+      year: new Date().getFullYear()
+    };
+
+    let html;
+    try {
+      // Re-use the same archive template; it can detect isArchiveYear if desired
+      html = njEnv.render('_includes/archive.njk', context);
+    } catch {
+      html = `<!DOCTYPE html><html><head><title>${context.page.title}</title></head><body>
+<h1>${context.page.title}</h1>
+<ul>${archive.posts.map(p =>
+  `<li><a href="${p.url.replace(/^\//, '')}">${p.title}</a> – ${p.dateFormatted}</li>`
+).join('')}</ul>
+</body></html>`;
+    }
+
+    const outRel = path.join('blog', archive.slug, 'index.html');
+    const outFile = path.join(DEST, outRel);
+    await fs.mkdir(path.dirname(outFile), { recursive: true });
+    await fs.writeFile(outFile, html);
+    console.log(`  archive “${archive.name}” → ${outRel}`);
   }
 }
 
@@ -463,10 +586,15 @@ async function buildAllPages(data = globalData) {
 
   const results = [];
 
-  // Skip the blog index itself – it is generated by buildBlogIndex
+  // Skip generated indexes – they are produced by buildBlogIndex / buildArchivePages
   const filesToRender = pageFiles.filter(f => {
     const rel = path.relative(SRC, f);
-    return !(rel === 'pages/blog/index.njk' || rel === 'pages/blog/index.md');
+    return !(
+      rel === 'pages/blog/index.njk' ||
+      rel === 'pages/blog/index.md' ||
+      rel === 'pages/blog/archive/index.njk' ||
+      rel === 'pages/blog/archive/index.md'
+    );
   });
 
   for (const file of filesToRender) {
@@ -505,10 +633,11 @@ async function buildOnePage(srcFile, data = globalData) {
 
     console.log(`  rendered: ${relPath} → ${outRel}`);
 
-    // If a blog post changed, also refresh the blog index & tags
+    // If a blog post changed, also refresh the blog index, tags & archives
     if (relPath.startsWith('pages/blog/')) {
       await buildBlogIndex(data);
       await buildTagPages(data);
+      await buildArchivePages(data);
     }
 
     return outRel;
@@ -602,6 +731,10 @@ async function fullBuild() {
   console.log('Building tag pages...');
   await buildTagPages(globalData);
 
+  // 7. Archive pages (year groups)
+  console.log('Building archive pages...');
+  await buildArchivePages(globalData);
+
   console.timeEnd('Build completed');
   console.log('Build finished successfully.');
 }
@@ -620,6 +753,7 @@ module.exports = {
   buildAllPages,
   buildBlogIndex,
   buildTagPages,
+  buildArchivePages,
   buildCss,
   copyOneStatic,
   copyStaticAssets,

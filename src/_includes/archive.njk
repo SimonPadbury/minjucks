@@ -1,0 +1,81 @@
+{% extends "_includes/layout.njk" %}
+
+{% block header %}
+<header id="site-header">
+  <p class="post-meta">
+    <a href="/blog/">← Blog</a>
+  </p>
+  <h1>{{ page.title }}</h1>
+  {% if page.isArchiveIndex and archiveList %}
+  <p class="post-count">
+    {{ archiveList | length }} year{% if archiveList.length != 1 %}s{% endif %}
+  </p>
+  {% elif page.isArchiveYear and archive %}
+  <p class="post-count">
+    {{ archive.posts | length }} post{% if archive.posts.length != 1 %}s{% endif %}
+  </p>
+  {% endif %}
+</header>
+{% endblock %}
+
+{% block content %}
+
+{# ── Single-year view (generated /blog/YYYY/) ─────────────────────────── #}
+{% if page.isArchiveYear and archive %}
+{% if archive.posts.length == 0 %}
+<p>No posts in {{ archive.name }}.</p>
+{% else %}
+<ul class="post-list">
+  {% for post in archive.posts %}
+  <li>
+    <a href="/{{ post.url | replace('^/', '') }}">{{ post.title }}</a> ·
+    <time datetime="{{ post.dateISO }}">{{ post.dateFormatted }}</time>
+    {% if post.excerpt %}<p>{{ post.excerpt }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<p><a href="/blog/archive/">← All archives</a></p>
+
+{# ── Full archive index ( /blog/archive/ ) ────────────────────────────── #}
+{% else %}
+{% if not archiveList or archiveList.length == 0 %}
+<p>No archived posts yet.</p>
+{% else %}
+
+{# Quick jump links (years) #}
+{#<nav class="archive-nav" aria-label="Archive years">
+  <ul>
+    {% for a in archiveList | reverse %}
+    <li>
+      <a href="#archive-{{ a.slug }}">{{ a.name }}</a>
+      <span class="count">({{ a.posts | length }})</span>
+    </li>
+    {% endfor %}
+  </ul>
+</nav>#}
+
+{% for a in archiveList | reverse %}
+<section class="archive-year" id="archive-{{ a.slug }}">
+  <h2>
+    <a href="/blog/{{ a.slug }}/">{{ a.name }}</a>
+    <span class="count">{{ a.posts | length }} post{% if a.posts.length != 1 %}s{% endif %}</span>
+  </h2>
+
+  <ul class="post-list">
+    {% for post in a.posts %}
+    <li>
+      <a href="{{ post.url | replace('^/', '') }}">{{ post.title }}</a> ·
+      <time datetime="{{ post.dateISO }}">{{ post.dateFormatted }}</time>
+      {% if post.excerpt %}<p>{{ post.excerpt }}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+
+{% endif %}
+{% endif %}
+
+{% endblock %}
