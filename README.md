@@ -11,8 +11,7 @@ Minjucks is a minimal static site generator (no Markdown) with nunjucks templati
 * Nunjucks → HTML pagename/index.html files for pretty links
 * Source folder structure → also copied as output folder structure
 * CSS partials → combined and minified CSS
-* Frontmatter YAML and `metadata.json` interpolation
-* Markdown, and Markdown footnotes → HTML pages
+* Frontmatter YAML and metadata.json interpolation
 
 ## Installation
 
