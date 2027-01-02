@@ -4,6 +4,8 @@ Version 1.1.0
 
 Live demo: [https://simonpadbury.github.io/minjucks/](https://simonpadbury.github.io/minjucks/)
 
+> If you want Markdown and blogging capability too, try the Minjucks spin-out project, [Simblog](https://simonpadbury.github.io/Simblog/).
+
 ## What is minjucks?
 
 Minjucks is a minimal static site generator (no Markdown) with nunjucks templating, frontmatter, PostCSS stylesheet processing, and CSSNANO minification.
