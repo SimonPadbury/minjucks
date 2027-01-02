@@ -80,10 +80,3 @@ nav button {
     text-transform: uppercase;
   }
 }
-
-.blog-nav {
-  margin-bottom: 2rem;
-  border-bottom: var(--line);
-  padding-block: 0.5rem;
-  text-align: end;
-}

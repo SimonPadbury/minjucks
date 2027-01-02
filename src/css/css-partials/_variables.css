@@ -5,10 +5,13 @@
   --ff: var(--ff-sans);
   --fs: 100%;
   --lh: calc(1em + 0.5rem);
-  --h1: 2.5rem;
-  --h2: 1.75rem;
-  --h3: 1.325rem;
-  --h4: 1.125rem;
+  --t-scale: 1.25;
+  --h1: calc(var(--fs) * pow(var(--t-scale), 5));
+  --h2: calc(var(--fs) * pow(var(--t-scale), 4));
+  --h3: calc(var(--fs) * pow(var(--t-scale), 3));
+  --h4: calc(var(--fs) * pow(var(--t-scale), 2));
+  --h5: calc(var(--fs) * pow(var(--t-scale), 1));
+  --h6: calc(var(--fs) * pow(var(--t-scale), 0));
   --line: 1px solid light-dark(#ddd, #444);
   --h-input: 2.5rem;
   --r-input: 0.25rem;

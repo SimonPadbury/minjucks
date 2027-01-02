@@ -2,7 +2,7 @@
 <ul class="recent-posts">
   {% for post in posts | slice(0, limit) %}
   <li>
-    <a href="/{{ post.url | replace('^/', '') }}">{{ post.title }}</a>
+    <a href="{{ baseUrl }}{{ post.url | replace('^/', '') }}">{{ post.title }}</a>
     <time datetime="{{ post.dateISO }}">{{ post.dateFormatted }}</time>
   </li>
   {% endfor %}

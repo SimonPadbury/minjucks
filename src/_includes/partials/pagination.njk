@@ -1,19 +1,19 @@
 {% if pagination and pagination.totalPages > 1 %}
 <nav class="pagination">
   {% if pagination.prev %}
-  <a href="/{{ pagination.prev | replace('^/', '') }}">← Newer</a>
+  <a href="{{ baseUrl }}{{ pagination.prev | replace('^/', '') }}">← Newer</a>
   {% endif %}
 
   {% for p in pagination.pages %}
   {% if p.current %}
   <span class="current">{{ p.number }}</span>
   {% else %}
-  <a href="/{{ p.url | replace('^/', '') }}">{{ p.number }}</a>
+  <a href="{{ baseUrl }}{{ p.url | replace('^/', '') }}">{{ p.number }}</a>
   {% endif %}
   {% endfor %}
 
   {% if pagination.next %}
-  <a href="/{{ pagination.next | replace('^/', '') }}">Older →</a>
+  <a href="{{ baseUrl }}{{ pagination.next | replace('^/', '') }}">Older →</a>
   {% endif %}
 </nav>
 {% endif %}
